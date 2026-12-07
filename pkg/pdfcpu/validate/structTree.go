@@ -811,7 +811,8 @@ func validateStructTreeRootDictEntryKDepth(xRefTable *model.XRefTable, rawObject
 }
 
 func validateStructTreeRootKContext(c context.Context, xRefTable *model.XRefTable, o types.Object, useIDs bool) error {
-	return validateStructTreeRootDictEntryKDepth(xRefTable, o, useIDs, newStructureTraversal(c))
+	_, visit := structureTraversalFromContext(c)
+	return validateStructTreeRootDictEntryKDepth(xRefTable, o, useIDs, visit)
 }
 
 func processStructTreeClassMapDict(xRefTable *model.XRefTable, d types.Dict, ownerObjNr int) (err error) {
@@ -885,6 +886,8 @@ func validateStructTreeRootDictEntryParentTree(c context.Context, xRefTable *mod
 		return model.WithValidationErrorObject(err, objNr)
 	}
 
+	// Share one traversal across all values: several keys may refer to the same structure element.
+	c, _ = structureTraversalFromContext(c)
 	_, _, err = validateNumberTree(c, xRefTable, "StructTree", d, objNr, true, useIDs, *ir)
 	return err
 }
@@ -933,6 +936,9 @@ func validateStructTreeRootDict(c context.Context, xRefTable *model.XRefTable, d
 			useIDs = true
 		}
 	}
+
+	// K and ParentTree share one traversal so ParentTree values reuse the subtrees K validated.
+	c, _ = structureTraversalFromContext(c)
 
 	// Optional entry K: struct element dict or array of struct element dicts
 	if o, found := d.Find("K"); found {

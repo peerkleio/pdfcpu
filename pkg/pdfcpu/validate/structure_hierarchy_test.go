@@ -177,6 +177,41 @@ func TestStructureSemanticTraversalCachesSharedSubtrees(t *testing.T) {
 	}
 }
 
+// TestStructureParentTreeReusesValidatedSubtrees verifies ParentTree values that share a structure element do not revalidate its subtree.
+func TestStructureParentTreeReusesValidatedSubtrees(t *testing.T) {
+	const cells, pages = 200, 200
+	x, err := model.NewContext(strings.NewReader(""), model.NewDefaultConfiguration())
+	if err != nil {
+		t.Fatal(err)
+	}
+	x.XRefTable.ValidationMode = model.ValidationRelaxed
+	version := model.V17
+	x.HeaderVersion = &version
+	table := *types.NewIndirectRef(5, 0)
+	kids := types.Array{}
+	for n := 6; n < 6+cells; n++ {
+		x.Table[n] = model.NewXRefTableEntryGen0(types.Dict{"Type": types.Name("StructElem"), "S": types.Name("TD"), "P": table, "K": types.Integer(n)})
+		kids = append(kids, *types.NewIndirectRef(n, 0))
+	}
+	x.Table[5] = model.NewXRefTableEntryGen0(types.Dict{"Type": types.Name("StructElem"), "S": types.Name("Table"), "P": *types.NewIndirectRef(4, 0), "K": kids})
+	// A table that spans pages is the parent of content on every one of them.
+	nums := types.Array{}
+	for page := range pages {
+		nums = append(nums, types.Integer(page), types.Array{table})
+	}
+	x.Table[3] = model.NewXRefTableEntryGen0(types.Dict{"Nums": nums})
+	root := types.Dict{"Type": types.Name("StructTreeRoot"), "K": table, "ParentTree": *types.NewIndirectRef(3, 0)}
+	x.Table[4] = model.NewXRefTableEntryGen0(root)
+
+	c := &structureCountingContext{Context: t.Context()}
+	if err := validateStructTreeRootDict(c, x.XRefTable, root, 4); err != nil {
+		t.Fatal(err)
+	}
+	if limit := 8 * (cells + pages); c.checks > limit {
+		t.Fatalf("ParentTree validation performed %d context checks, want at most %d", c.checks, limit)
+	}
+}
+
 // TestStructureSemanticTraversalRechecksDeeperReuse preserves depth enforcement after a shallow cached validation.
 func TestStructureSemanticTraversalRechecksDeeperReuse(t *testing.T) {
 	x, err := model.NewContext(strings.NewReader(""), model.NewDefaultConfiguration())

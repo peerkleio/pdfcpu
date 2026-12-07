@@ -34,6 +34,23 @@ func newStructureTraversal(c context.Context) *structureTraversal {
 	return &structureTraversal{StructureTreeVisit: model.NewStructureTreeVisit(), ctx: c}
 }
 
+type structureTraversalContextKey struct{}
+
+// structureTraversalFromContext returns the traversal shared by the entry points of one structure tree.
+// ParentTree values refer to elements the K hierarchy already covers, so they reuse its completed subtrees.
+func structureTraversalFromContext(c context.Context) (context.Context, *structureTraversal) {
+	if c != nil {
+		if t, ok := c.Value(structureTraversalContextKey{}).(*structureTraversal); ok {
+			return c, t
+		}
+	}
+	t := newStructureTraversal(c)
+	if c == nil {
+		return nil, t
+	}
+	return context.WithValue(c, structureTraversalContextKey{}, t), t
+}
+
 func validateStructureHierarchy(c context.Context, x *model.XRefTable, root types.Dict) error {
 	if err := contextutil.Check(c); err != nil {
 		return err
