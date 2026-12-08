@@ -316,6 +316,13 @@ type Configuration struct {
 	// Enable validation right before writing.
 	PostProcessValidate bool
 
+	// KeepTags makes trim and page removal take the unwanted pages out of the page tree in place
+	// instead of copying the remaining pages into a new document, so the document catalog and
+	// its structure tree are written unchanged and the remaining pages keep their tags.
+	// Structure elements of removed pages stay in the tree; the result is not PDF/UA conformant.
+	// This is a runtime option and is not read from config.yml.
+	KeepTags bool
+
 	// PreserveInfoDict preserves existing Producer, CreationDate and ModDate entry objects after input validation.
 	// It does not bypass validation, restore discarded Info data or preserve complete serialized Info dictionary bytes.
 	// This is a runtime option and is not read from config.yml.
@@ -1015,6 +1022,9 @@ func (c *Configuration) SetUnit(s string) {
 
 // ApplyReducedFeatureSet returns true if complex entries like annotations shall not be written.
 func (c *Configuration) ApplyReducedFeatureSet() bool {
+	if c.KeepTags {
+		return false
+	}
 	switch c.Cmd {
 	case SPLIT, TRIM, EXTRACTPAGES, IMPORTIMAGES:
 		return true

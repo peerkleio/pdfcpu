@@ -663,13 +663,18 @@ func pagesCmd() *cobra.Command {
 	insertCmd.Flags().StringVarP(&insertOpts.mode, "mode", "m", insertOpts.mode, "insertion mode: before|after")
 	addUnitFlag(insertCmd)
 
+	keepTags := false
 	removeCmd := &cobra.Command{
 		Use:   "remove inFile [ outFile ]",
 		Short: "Remove pages",
 		Args:  cobra.RangeArgs(1, 2),
-		RunE:  wrapContextHandler(handleRemovePagesCommand),
+		RunE: wrapContextHandler(func(c context.Context, conf *model.Configuration, args []string) error {
+			conf.KeepTags = keepTags
+			return handleRemovePagesCommand(c, conf, args)
+		}),
 	}
 	addRequiredSelectedPagesFlag(removeCmd)
+	addKeepTagsFlag(removeCmd, &keepTags)
 
 	cmd.AddCommand(insertCmd, removeCmd)
 

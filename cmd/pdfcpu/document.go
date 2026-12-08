@@ -177,16 +177,26 @@ func splitCmd() *cobra.Command {
 	return cmd
 }
 
+// addKeepTagsFlag adds the flag that keeps a tagged PDF's structure tree when pages are removed.
+func addKeepTagsFlag(cmd *cobra.Command, keepTags *bool) {
+	cmd.Flags().BoolVar(keepTags, "keep-tags", false, "remove pages in place to keep the structure tree of a tagged PDF")
+}
+
 func trimCmd() *cobra.Command {
+	keepTags := false
 	cmd := &cobra.Command{
 		Use:   "trim inFile [outFile]",
 		Short: "Create trimmed version of selected pages",
 		Long:  usageLongTrim,
 		Args:  cobra.RangeArgs(1, 2),
-		RunE:  wrapContextHandler(handleTrimCommand),
+		RunE: wrapContextHandler(func(c context.Context, conf *model.Configuration, args []string) error {
+			conf.KeepTags = keepTags
+			return handleTrimCommand(c, conf, args)
+		}),
 	}
 	addPasswordFlags(cmd)
 	addRequiredSelectedPagesFlag(cmd)
+	addKeepTagsFlag(cmd, &keepTags)
 	return cmd
 }
 

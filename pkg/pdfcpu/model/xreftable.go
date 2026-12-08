@@ -3517,6 +3517,121 @@ func (xRefTable *XRefTable) InsertBlankPages(c context.Context, pages types.IntS
 	return nil
 }
 
+func (xRefTable *XRefTable) removePagesDepth(
+	c context.Context,
+	parent types.IndirectRef,
+	p *int,
+	selectedPages types.IntSet,
+	depth int,
+	visit *PageTreeVisit,
+) (int, error) {
+	if err := c.Err(); err != nil {
+		return 0, err
+	}
+	if err := xRefTable.CheckRecursionDepth("page tree", depth); err != nil {
+		return 0, err
+	}
+	objNr := parent.ObjectNumber.Value()
+	if err := visit.Enter(objNr); err != nil {
+		return 0, fmt.Errorf("page tree obj#%d: %w", objNr, err)
+	}
+	defer visit.Leave(objNr)
+
+	d, err := xRefTable.DereferenceDict(parent)
+	if err != nil {
+		return 0, fmt.Errorf("page tree obj#%d: dereference dict: %w", objNr, err)
+	}
+	if d == nil {
+		return 0, fmt.Errorf("page tree obj#%d: missing dict", objNr)
+	}
+	o, found := d.Find("Kids")
+	if !found || o == nil {
+		return 0, fmt.Errorf("page tree obj#%d: missing Kids", objNr)
+	}
+	kids, err := xRefTable.DereferenceArray(o)
+	if err != nil {
+		return 0, fmt.Errorf("page tree obj#%d: Kids: %w", objNr, err)
+	}
+
+	a := types.Array{}
+	i, err := processPageTreeKids(c, objNr, kids, func(o types.Object) (int, error) {
+		ir, ok := o.(types.IndirectRef)
+		if !ok {
+			return 0, fmt.Errorf("page tree kid: expected indirect reference, got %T", o)
+		}
+		kid, err := xRefTable.DereferenceDict(ir)
+		if err != nil {
+			return 0, fmt.Errorf("page tree kid obj#%d: dereference dict: %w", ir.ObjectNumber.Value(), err)
+		}
+		if kid == nil {
+			return 0, fmt.Errorf("page tree kid obj#%d: missing dict", ir.ObjectNumber.Value())
+		}
+		kidType, _, err := xRefTable.DereferenceNameEntry(kid, "Type")
+		if err != nil {
+			return 0, fmt.Errorf("page tree kid obj#%d: Type: %w", ir.ObjectNumber.Value(), err)
+		}
+		if kidType == nil {
+			return 0, fmt.Errorf("page tree kid obj#%d: missing Type", ir.ObjectNumber.Value())
+		}
+
+		switch kidType.Value() {
+		case "Pages":
+			j, err := xRefTable.removePagesDepth(c, ir, p, selectedPages, depth+1, visit)
+			if err != nil {
+				return 0, err
+			}
+			// A node left without pages would be a Pages dict with an empty Kids array.
+			if j > 0 {
+				a = append(a, ir)
+			}
+			return j, nil
+		case "Page":
+			(*p)++
+			if selectedPages[*p] {
+				return 0, nil
+			}
+			a = append(a, ir)
+			return 1, nil
+		}
+		return 0, fmt.Errorf("page tree kid obj#%d: unsupported Type %q", ir.ObjectNumber.Value(), kidType.Value())
+	})
+	if err != nil {
+		return 0, err
+	}
+
+	d.Update("Kids", a)
+	d.Update("Count", types.Integer(i))
+
+	return i, nil
+}
+
+// RemovePages takes the selected pages out of the page tree in place and supports cancellation.
+// Nothing else changes: the page objects stay in the file and whatever refers to them, such as
+// the structure tree, keeps doing so.
+func (xRefTable *XRefTable) RemovePages(c context.Context, pages types.IntSet) error {
+	if err := contextutil.Check(c); err != nil {
+		return err
+	}
+	root, err := xRefTable.Pages()
+	if err != nil {
+		return fmt.Errorf("pages root: %w", err)
+	}
+	if root == nil {
+		return errors.New("missing pages root")
+	}
+
+	p := 0
+	remaining, err := xRefTable.removePagesDepth(c, *root, &p, pages, 0, NewPageTreeVisit())
+	if err != nil {
+		return fmt.Errorf("page tree: %w", err)
+	}
+	if remaining == 0 {
+		return errors.New("page tree: no pages remaining")
+	}
+	xRefTable.PageCount = remaining
+	return nil
+}
+
 func weaveInPage(c context.Context, ctx *Context, parent types.IndirectRef, pageNr int) (*types.IndirectRef, error) {
 	d1, indRef, inhPAttrs, err := ctx.PageDict(c, pageNr, false)
 	if err != nil {

@@ -192,9 +192,20 @@ func RemovePages(c context.Context, rs io.ReadSeeker, w io.Writer, selectedPages
 		return fmt.Errorf("remove pages: no pages remaining: %w", pdfcpu.ErrMissingPageNumbers)
 	}
 
-	ctxDest, err := pdfcpu.ExtractPages(c, ctx, pageNrs, false)
-	if err != nil {
-		return fmt.Errorf("remove pages: extract remaining pages: %w", err)
+	ctxDest := ctx
+	if conf.KeepTags {
+		removed := types.IntSet{}
+		for k, v := range pages {
+			removed[k] = !v
+		}
+		if err = ctx.RemovePages(c, removed); err != nil {
+			return fmt.Errorf("remove pages: %w", err)
+		}
+	} else {
+		ctxDest, err = pdfcpu.ExtractPages(c, ctx, pageNrs, false)
+		if err != nil {
+			return fmt.Errorf("remove pages: extract remaining pages: %w", err)
+		}
 	}
 
 	if err = Write(c, ctxDest, w, conf); err != nil {
