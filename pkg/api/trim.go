@@ -27,6 +27,7 @@ import (
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/fault"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
+	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
 )
 
 func selectedPageNumbers(c context.Context, pageCount int, pages map[int]bool) ([]int, error) {
@@ -77,9 +78,20 @@ func Trim(c context.Context, rs io.ReadSeeker, w io.Writer, selectedPages []stri
 		return nil
 	}
 
-	ctxDest, err := pdfcpu.ExtractPages(c, ctx, pageNrs, false)
-	if err != nil {
-		return fmt.Errorf("trim: extract pages: %w", err)
+	ctxDest := ctx
+	if conf.KeepTags {
+		removed := types.IntSet{}
+		for pageNr := 1; pageNr <= ctx.PageCount; pageNr++ {
+			removed[pageNr] = !pages[pageNr]
+		}
+		if err = ctx.RemovePages(c, removed); err != nil {
+			return fmt.Errorf("trim: remove pages: %w", err)
+		}
+	} else {
+		ctxDest, err = pdfcpu.ExtractPages(c, ctx, pageNrs, false)
+		if err != nil {
+			return fmt.Errorf("trim: extract pages: %w", err)
+		}
 	}
 
 	if conf.PostProcessValidate {
